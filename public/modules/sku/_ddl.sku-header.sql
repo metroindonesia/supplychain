@@ -601,7 +601,6 @@ ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$gro_id;
 ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$ctg_id;
 ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$uom_id;
 ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$sea_id;
-ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$lastrv;
 
 
 -- Add Foreign Key Constraint  

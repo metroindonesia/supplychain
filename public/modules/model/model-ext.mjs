@@ -2,7 +2,7 @@ import Context from './model-context.mjs'
 
 
 export const extenderHeader = null
-
+export const extenderProp = null
 
 
 const VIEW_VARIANCE = 'view'

@@ -177,6 +177,11 @@ CREATE INDEX idx_fk$public$ctg$gro_id ON public."ctg"(gro_id);
 -- =============================================
 -- UNIQUE INDEX
 -- =============================================
+-- Drop existing unique index 
+alter table public."ctg"
+	drop constraint uq$public$ctg$ctg_name;
+	
+
 -- Add unique index 
 alter table  public."ctg"
 	add constraint uq$public$ctg$ctg_name unique (ctg_name); 

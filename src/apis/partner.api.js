@@ -9,6 +9,7 @@ import db from '@agung_dhewe/webapps/src/db.js'
 import Api from '@agung_dhewe/webapps/src/api.js'
 import sqlUtil from '@agung_dhewe/pgsqlc'
 import context from '@agung_dhewe/webapps/src/context.js'  
+import { getProgramSetting } from '@agung_dhewe/webapps/src/helper.js'
 import logger from '@agung_dhewe/webapps/src/logger.js'
 import { createSequencerLine } from '@agung_dhewe/webapps/src/sequencerline.js' 
 
@@ -19,8 +20,7 @@ const headerSectionName = 'header'
 const headerTableName = 'public.partner' 
 const headerPrimaryKey = 'partner_id' 
 const bankTableName = 'public.partnerbank'  
-const contactTableName = 'public.partnercontact'  
-const refTableName = 'public.partnerref'  	
+const contactTableName = 'public.partnercontact'  	
 
 // api: account
 export default class extends Api {
@@ -61,23 +61,19 @@ export default class extends Api {
 	async contactCreate(body) { return await partner_contactCreate(this, body) }
 	async contactDelete(body) { return await partner_contactDelete(this, body) }
 	async contactDeleteRows(body) { return await partner_contactDeleteRows(this, body) }
-	
-	// ref	
-	async refList(body) { return await partner_refList(this, body) }
-	async refOpen(body) { return await partner_refOpen(this, body) }
-	async refUpdate(body) { return await partner_refUpdate(this, body)}
-	async refCreate(body) { return await partner_refCreate(this, body) }
-	async refDelete(body) { return await partner_refDelete(this, body) }
-	async refDeleteRows(body) { return await partner_refDeleteRows(this, body) }
 			
 }	
 
-// init module
+
+
+/**
+ * Menginisialisasi data awal modul apps untuk pengguna yang sedang login.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request
+ * @returns {Promise<object>} Data konfigurasi awal modul apps
+ */
 async function partner_init(self, body) {
 	const req = self.req
-
-	// set sid untuk session ini, diperlukan ini agar session aktif
-	// req.session.sid = req.sessionID
 
 	try {
 		// ambil data app dari database
@@ -91,16 +87,20 @@ async function partner_init(self, body) {
 			}
 		}
 
+		const programName = req.params.modulename;
+		const variance = req.query.variance;
+		const programSetting = await getProgramSetting(db, programName, variance)
 		const initialData = {
 			userId: req.session.user.userId,
 			userName: req.session.user.userName,
 			userFullname: req.session.userFullname,
-			sid: req.session.sid ,
 			notifierId: Api.generateNotifierId(moduleName, req.sessionID),
 			notifierSocket: req.app.locals.appConfig.notifierSocket,
 			appName: req.app.locals.appConfig.appName,
 			appsUrls: appsUrls,
-			setting: {}
+			setting: {
+				program: programSetting
+			}
 		}
 		
 		if (typeof Extender.partner_init === 'function') {
@@ -116,20 +116,32 @@ async function partner_init(self, body) {
 }
 
 
-// execute extender function
+/**
+ * Menjalankan fungsi extender secara aman berdasarkan fnName.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi fnName dan parameter tambahan
+ * @returns {Promise<any>} Hasil eksekusi fungsi extender
+ */
 async function partner_execute(self, body) {
-	const { fnName } = body
+	try {
+		if (!body || typeof body.fnName !== 'string' || body.fnName.trim() === '') {
+			throw new Error('fnName belum didefinisikan di api call')
+		}
 
-	if (fnName==null || fnName=='') {
-		throw new Error('fnName belum didefinisikan di api call') 
-	}
+		const fnName = body.fnName.trim()
+		if (!/^[a-zA-Z0-9_]+$/.test(fnName)) {
+			throw new Error('fnName tidak valid')
+		}
 
-	if (typeof Extender[fnName] === 'function') {
-		// export async function [fnName](self, db, body, partner_log) {}
-		return await Extender[fnName](self, db, body, partner_log)
-	} else {
-		// api function extender tidak ditemukan
-		throw new Error(`${fnName} tidak ditmukan di extender`)
+		if (Object.hasOwn(Extender, fnName) && typeof Extender[fnName] === 'function') {
+			// export async function [fnName](self, db, body, partner_log) {}
+			return await Extender[fnName](self, db, body, partner_log)
+		} else {
+			// api function extender tidak ditemukan
+			throw new Error(`${fnName} tidak ditemukan di extender`)
+		}
+	} catch (err) {
+		throw err
 	}
 }
 
@@ -154,15 +166,29 @@ async function partner_log(self, body, startTime, tablename, id, action, data={}
 
 
 
+/**
+ * Mengambil daftar data header partner dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function partner_headerList(self, body) {
 	const tablename = headerTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
-		searchtext: `partner_name ILIKE '%' || \${searchtext} || '%'`,
+		searchtext: `apps_id = \${searchtext} OR apps_name ILIKE '%' || \${searchtext} || '%'`,
 	};
 
 	try {
 	
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+		
 		// jika tidak ada default searchtext
 		if (searchMap.searchtext===undefined) {
 			throw new Error(`'searchtext' belum didefinisikan di searchMap`)	
@@ -184,14 +210,13 @@ async function partner_headerList(self, body) {
 			await Extender.headerListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort,
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -203,12 +228,12 @@ async function partner_headerList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: partnertype_name dari field partnertype_name pada table public.partnertype dimana (public.partnertype.partnertype_id = public.partner.partnertype_id)
-			{
+			if (row.partnertype_id !== undefined) {
 				const { partnertype_name } = await sqlUtil.lookupdb(db, 'public.partnertype', 'partnertype_id', row.partnertype_id)
-				row.partnertype_name = partnertype_name
+				row.partnertype_name = partnertype_name ?? null
 			}
 			 
 			// pasang extender di sini
@@ -221,13 +246,13 @@ async function partner_headerList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 		return {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -237,11 +262,22 @@ async function partner_headerList(self, body) {
 	}
 }
 
+/**
+ * Mengambil detail satu data header partner berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function partner_headerOpen(self, body) {
 	const tablename = headerTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { partner_id: id }
 		const searchMap = { partner_id: `partner_id = \${partner_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -260,19 +296,19 @@ async function partner_headerOpen(self, body) {
 		}	
 
 		// lookup: partnertype_name dari field partnertype_name pada table public.partnertype dimana (public.partnertype.partnertype_id = public.partner.partnertype_id)
-		{
+		if (data.partnertype_id !== undefined) {
 			const { partnertype_name } = await sqlUtil.lookupdb(db, 'public.partnertype', 'partnertype_id', data.partnertype_id)
-			data.partnertype_name = partnertype_name
+			data.partnertype_name = partnertype_name ?? null
 		}
 		 
 		// lookup data createby
-		{
+		if (data._createby !== undefined) {
 			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._createby)
 			data._createby = user_fullname ?? ''
 		}
 
 		// lookup data modifyby
-		{
+		if (data._modifyby !== undefined) {
 			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._modifyby)
 			data._modifyby = user_fullname ?? ''
 		}
@@ -291,14 +327,27 @@ async function partner_headerOpen(self, body) {
 }
 
 
+
+/**
+ * Membuat data header partner baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function partner_headerCreate(self, body) {
-	const { source='partner', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = headerTableName
 
 	try {
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'partner', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -362,14 +411,32 @@ async function partner_headerCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data header partner yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function partner_headerUpdate(self, body) {
-	const { source='partner', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = headerTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'partner', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.partner_id !== 'string' || data.partner_id.trim() === '') {
+			throw new Error('invalid key partner_id pada data')
+		}
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -418,14 +485,24 @@ async function partner_headerUpdate(self, body) {
 }
 
 
+/**
+ * Menghapus data header partner berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function partner_headerDelete(self, body) {
-	const { source, id } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = headerTableName
 
 	try {
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -501,37 +578,6 @@ async function partner_headerDelete(self, body) {
 				}	
 			}
 
-			// hapus data ref
-			{
-				const sql = `select * from ${refTableName} where partner_id=\${partner_id}`
-				const rows = await tx.any(sql, dataToRemove)
-				for (let rowref of rows) {
-					
-					const logMetadata = {}
-					
-					// apabila ada keperluan pengelohan data sebelum dihapus, lakukan di extender
-					if (typeof Extender.refDeleting === 'function') {
-						// export async function refDeleting(self, tx, rowref, logMetadata) {}
-						await Extender.refDeleting(self, tx, rowref, logMetadata)
-					}
-
-					const param = {partnerref_id: rowref.partnerref_id}
-					const cmd = sqlUtil.createDeleteCommand(refTableName, ['partnerref_id'])
-					const deletedRow = await cmd.execute(param)
-
-					// apabila ada keperluan pengelohan data setelah dihapus, lakukan di extender
-					if (typeof Extender.refDeleted === 'function') {
-						// export async function refDeleted(self, tx, deletedRow, logMetadata) {}
-						await Extender.refDeleted(self, tx, deletedRow, logMetadata)
-					}					
-
-					partner_log(self, body, startTime, refTableName, rowref.partnerref_id, 'DELETE', {rowdata: deletedRow})
-					partner_log(self, body, startTime, headerTableName, rowref.partner_id, 'DELETE ROW REF', {partnerref_id: rowref.partnerref_id, tablename: refTableName}, `removed: ${rowref.partnerref_id}`)
-
-
-				}	
-			}
-
 			
 			
 
@@ -564,21 +610,35 @@ async function partner_headerDelete(self, body) {
 
 // bank	
 
+
+
+/**
+ * Mengambil daftar data bank partner dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function partner_bankList(self, body) {
 	const tablename = bankTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		partner_id: `partner_id=try_cast_bigint(\${partner_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.partnerbank_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.partnerbank_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -594,14 +654,13 @@ async function partner_bankList(self, body) {
 			await Extender.bankListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -612,7 +671,7 @@ async function partner_bankList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			 
 			// pasang extender di sini
@@ -625,14 +684,14 @@ async function partner_bankList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -648,11 +707,23 @@ async function partner_bankList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data bank partner berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function partner_bankOpen(self, body) {
 	const tablename = bankTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { partnerbank_id: id }
 		const searchMap = { partnerbank_id: `partnerbank_id = \${partnerbank_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -673,13 +744,13 @@ async function partner_bankOpen(self, body) {
 
 		  
 		// lookup data createby
-		{
+		if (data._createby !== undefined) {
 			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._createby)
 			data._createby = user_fullname ?? ''
 		}
 
 		// lookup data modifyby
-		{
+		if (data._modifyby !== undefined) {
 			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._modifyby)
 			data._modifyby = user_fullname ?? ''
 		}	
@@ -698,14 +769,29 @@ async function partner_bankOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data bank partner baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function partner_bankCreate(self, body) {
-	const { source='partner', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = bankTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'partner', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -722,7 +808,7 @@ async function partner_bankCreate(self, body) {
 
 			const args = { 
 				section: 'bank', 
-				prefix: 'PATR'	
+				doc_id: 'PATR'	
 			}
 
 			const sequencer = createSequencerLine(tx, {})
@@ -736,7 +822,7 @@ async function partner_bankCreate(self, body) {
 			}
 
 
-			const seqdata = await sequencer.increment(args.prefix)
+			const seqdata = await sequencer.increment(args.doc_id)
 			data.partnerbank_id = seqdata.id
 
 			// apabila ada keperluan pengolahan data SEBELUM disimpan
@@ -776,14 +862,33 @@ async function partner_bankCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data bank partner yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function partner_bankUpdate(self, body) {
-	const { source='partner', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = bankTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'partner', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.partnerbank_id !== 'string' || data.partnerbank_id.trim() === '') {
+			throw new Error('invalid key partnerbank_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -838,8 +943,14 @@ async function partner_bankUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data bank partner berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function partner_bankDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -848,6 +959,12 @@ async function partner_bankDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -894,8 +1011,15 @@ async function partner_bankDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function partner_bankDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -903,8 +1027,14 @@ async function partner_bankDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let partner_id
@@ -971,21 +1101,35 @@ async function partner_bankDeleteRows(self, body) {
 
 // contact	
 
+
+
+/**
+ * Mengambil daftar data contact partner dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function partner_contactList(self, body) {
 	const tablename = contactTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		partner_id: `partner_id=try_cast_bigint(\${partner_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.partnercontact_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.partnercontact_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -1001,14 +1145,13 @@ async function partner_contactList(self, body) {
 			await Extender.contactListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -1019,7 +1162,7 @@ async function partner_contactList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			 
 			// pasang extender di sini
@@ -1032,14 +1175,14 @@ async function partner_contactList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -1055,11 +1198,23 @@ async function partner_contactList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data contact partner berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function partner_contactOpen(self, body) {
 	const tablename = contactTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { partnercontact_id: id }
 		const searchMap = { partnercontact_id: `partnercontact_id = \${partnercontact_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -1080,13 +1235,13 @@ async function partner_contactOpen(self, body) {
 
 		  
 		// lookup data createby
-		{
+		if (data._createby !== undefined) {
 			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._createby)
 			data._createby = user_fullname ?? ''
 		}
 
 		// lookup data modifyby
-		{
+		if (data._modifyby !== undefined) {
 			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._modifyby)
 			data._modifyby = user_fullname ?? ''
 		}	
@@ -1105,14 +1260,29 @@ async function partner_contactOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data contact partner baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function partner_contactCreate(self, body) {
-	const { source='partner', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = contactTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'partner', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -1129,7 +1299,7 @@ async function partner_contactCreate(self, body) {
 
 			const args = { 
 				section: 'contact', 
-				prefix: 'PATR'	
+				doc_id: 'PATR'	
 			}
 
 			const sequencer = createSequencerLine(tx, {})
@@ -1143,7 +1313,7 @@ async function partner_contactCreate(self, body) {
 			}
 
 
-			const seqdata = await sequencer.increment(args.prefix)
+			const seqdata = await sequencer.increment(args.doc_id)
 			data.partnercontact_id = seqdata.id
 
 			// apabila ada keperluan pengolahan data SEBELUM disimpan
@@ -1183,14 +1353,33 @@ async function partner_contactCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data contact partner yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function partner_contactUpdate(self, body) {
-	const { source='partner', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = contactTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'partner', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.partnercontact_id !== 'string' || data.partnercontact_id.trim() === '') {
+			throw new Error('invalid key partnercontact_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -1245,8 +1434,14 @@ async function partner_contactUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data contact partner berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function partner_contactDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -1255,6 +1450,12 @@ async function partner_contactDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -1301,8 +1502,15 @@ async function partner_contactDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function partner_contactDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -1310,8 +1518,14 @@ async function partner_contactDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let partner_id
@@ -1366,433 +1580,6 @@ async function partner_contactDeleteRows(self, body) {
 		const fn = Extender[fn_name]
 		if (typeof fn === 'function') {
 			// export async function contactRowsDeleted(self, db, res) {}
-			await fn(self, db, res)
-		}
-
-		return res
-	} catch (err) {
-		throw err
-	}	
-}
-
-
-// ref	
-
-async function partner_refList(self, body) {
-	const tablename = refTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
-	const searchMap = {
-		partner_id: `partner_id=try_cast_bigint(\${partner_id}, 0)`,
-	};
-
-
-	if (Object.keys(sort).length === 0) {
-		sort.partnerref_id = 'asc'
-	}
-
-
-	try {
-	
-		// hilangkan criteria '' atau null
-		for (var cname in criteria) {
-			if (criteria[cname]==='' || criteria[cname]===null) {
-				delete criteria[cname]
-			}
-		}
-
-		const args = { db, criteria, tablename }
-
-		// apabila ada keperluan untuk recompose criteria
-		if (typeof Extender.refListCriteria === 'function') {
-			// export async function refListCriteria(self, db, searchMap, criteria, sort, columns, args) {}
-			await Extender.refListCriteria(self, db, searchMap, criteria, sort, columns, args)
-		}
-
-		var max_rows = limit==0 ? 10 : limit
-		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
-		const sql = sqlUtil.createSqlSelect({
-			tablename: args.tablename, 
-			columns, 
-			whereClause, 
-			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
-			offset, 
-			queryParams
-		})
-		const rows = await db.any(sql, queryParams);
-
-		
-		var i = 0
-		const data = []
-		for (var row of rows) {
-			i++
-			if (i>max_rows) { break }
-
-			// lookup: interface_name dari field interface_name pada table core.interface dimana (core.interface.interface_id = public.partner.interface_id)
-			{
-				const { interface_name } = await sqlUtil.lookupdb(db, 'core.interface', 'interface_id', row.interface_id)
-				row.interface_name = interface_name
-			}
-			 
-			// field dengan tipedata json/jsonb	
-			{
-				row.partnerref_data = JSON.stringify(row.partnerref_data)
-			}
-			
-			// pasang extender di sini
-			if (typeof Extender.detilListRow === 'function') {
-				// export async function detilListRow(self, row, args) {}
-				await Extender.detilListRow(self, row, args)
-			}
-
-			data.push(row)
-		}
-
-		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
-		}
-
-
-		const listData = {
-			criteria: criteria,
-			limit:  max_rows,
-			nextoffset: nextoffset,
-			data: data
-		}
-
-		if (typeof Extender.detilList === 'function') {
-			// export async function detilList(self, listData, args) {}
-			await Extender.detilList(self, listData, args)
-		}
-
-		return listData
-	} catch (err) {
-		throw err
-	}
-}
-
-async function partner_refOpen(self, body) {
-	const tablename = refTableName
-
-	try {
-		const { id } = body 
-		const criteria = { partnerref_id: id }
-		const searchMap = { partnerref_id: `partnerref_id = \${partnerref_id}`}
-		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
-		const sql = sqlUtil.createSqlSelect({
-			tablename, 
-			columns:[], 
-			whereClause, 
-			sort:{}, 
-			limit:0, 
-			offset:0, 
-			queryParams
-		})
-		const data = await db.one(sql, queryParams);
-		if (data==null) { 
-			throw new Error(`[${tablename}] data dengan id '${id}' tidak ditemukan`) 
-		}	
-
-
-		// lookup: interface_name dari field interface_name pada table core.interface dimana (core.interface.interface_id = public.partner.interface_id)
-		{
-			const { interface_name } = await sqlUtil.lookupdb(db, 'core.interface', 'interface_id', data.interface_id)
-			data.interface_name = interface_name
-		}
-		  
-		// field dengan tipedata json/jsonb	
-		{
-			data.partnerref_data = JSON.stringify(data.partnerref_data)
-		}
-		
-		// lookup data createby
-		{
-			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._createby)
-			data._createby = user_fullname ?? ''
-		}
-
-		// lookup data modifyby
-		{
-			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._modifyby)
-			data._modifyby = user_fullname ?? ''
-		}	
-
-
-		// pasang extender untuk olah data
-		// export async function refOpen(self, db, data) {}
-		if (typeof Extender.refOpen === 'function') {
-			// export async function refOpen(self, db, data) {}
-			await Extender.refOpen(self, db, data)
-		}
-
-		return data
-	} catch (err) {
-		throw err
-	}
-}
-
-async function partner_refCreate(self, body) {
-	const { source='partner', data={} } = body
-	const req = self.req
-	const user_id = req.session.user.userId
-	const startTime = process.hrtime.bigint();
-	const tablename = refTableName
-
-	try {
-
-		// parse uploaded data
-		const files = Api.parseUploadData(data, req.files)
-
-		const data_timestamp = (new Date()).toISOString()
-
-		data._createby = user_id
-		data._createdate = data_timestamp
-		data._timestamp = data_timestamp
-
-		const result = await db.tx(async tx=>{
-			sqlUtil.connect(tx)
-
-
-			const args = { 
-				section: 'ref', 
-				prefix: 'PATR'	
-			}
-
-			const sequencer = createSequencerLine(tx, {})
-
-
-			if (typeof Extender.sequencerSetup === 'function') {
-				// jika ada keperluan menambahkan code block/cluster di sequencer
-				// dapat diimplementasikan di exterder sequencerSetup 
-				// export async function sequencerSetup(self, tx, sequencer, data, args) {}
-				await Extender.sequencerSetup(self, tx, sequencer, data, args)
-			}
-
-
-			const seqdata = await sequencer.increment(args.prefix)
-			data.partnerref_id = seqdata.id
-
-			// apabila ada keperluan pengolahan data SEBELUM disimpan
-			if (typeof Extender.refCreating === 'function') {
-				// export async function refCreating(self, tx, data, seqdata, args) {}
-				await Extender.refCreating(self, tx, data, seqdata, args)
-			}
-
-			const cmd = sqlUtil.createInsertCommand(tablename, data)
-			const ret = await cmd.execute(data)
-			
-
-			// update timestamp pada header
-			tx.none(`update ${headerTableName} set _timestamp=$[_timestamp] where ${headerPrimaryKey}=$[pk]`, {
-				_timestamp: data_timestamp,
-				pk: data.partner_id
-			})
-
-
-			const logMetadata = {}
-
-			// apabila ada keperluan pengelohan data setelah disimpan, lakukan di extender headerCreated
-			if (typeof Extender.refCreated === 'function') {
-				// export async function refCreated(self, tx, ret, data, logMetadata, args) {}
-				await Extender.refCreated(self, tx, ret, data, logMetadata, args)
-			}
-
-			// record log
-			partner_log(self, body, startTime, tablename, ret.partnerref_id, 'CREATE', logMetadata)
-
-			return ret
-		})
-
-		return result
-	} catch (err) {
-		throw err
-	}
-}
-
-async function partner_refUpdate(self, body) {
-	const { source='partner', data={} } = body
-	const req = self.req
-	const user_id = req.session.user.userId
-	const startTime = process.hrtime.bigint()
-	const tablename = refTableName
-
-	try {
-
-		// parse uploaded data
-		const files = Api.parseUploadData(data, req.files)
-
-		const data_timestamp = (new Date()).toISOString()
-
-		data._modifyby = user_id
-		data._modifydate = data_timestamp
-		data._timestamp = data_timestamp
-
-		const result = await db.tx(async tx=>{
-			sqlUtil.connect(tx)
-
-			const dataToUpdate = {partnerref_id: data.partnerref_id}
-			const sql = `select * from ${refTableName} where partnerref_id=\${partnerref_id}`
-			const rowref = await tx.oneOrNone(sql, dataToUpdate)
-
-
-			// apabila ada keperluan pengolahan data SEBELUM disimpan
-			if (typeof Extender.refUpdating === 'function') {
-				// export async function refUpdating(self, tx, data) {}
-				await Extender.refUpdating(self, tx, data)
-			}			
-			
-			const cmd =  sqlUtil.createUpdateCommand(tablename, data, ['partnerref_id'])
-			const ret = await cmd.execute(data)
-			
-
-			// update timestamp pada header
-			tx.none(`update ${headerTableName} set _timestamp=$[_timestamp] where ${headerPrimaryKey}=$[pk]`, {
-				_timestamp: data_timestamp,
-				pk: rowref.partner_id
-			})
-
-			const logMetadata = {}
-
-			// apabila ada keperluan pengelohan data setelah disimpan, lakukan di extender headerCreated
-			if (typeof Extender.refUpdated === 'function') {
-				// export async function refUpdated(self, tx, ret, data, logMetadata) {}
-				await Extender.refUpdated(self, tx, ret, data, logMetadata)
-			}
-
-			// record log
-			partner_log(self, body, startTime, tablename, data.partnerref_id, 'UPDATE', logMetadata)
-
-			return ret
-		})
-	
-		return result
-	} catch (err) {
-		throw err
-	}
-}
-
-async function partner_refDelete(self, body) {
-	const { source, id } = body 
-	const req = self.req
-	const user_id = req.session.user.userId
-	const startTime = process.hrtime.bigint()
-	const tablename = refTableName
-
-	try {
-
-		const data_timestamp = (new Date()).toISOString()
-
-		const deletedRow = await db.tx(async tx=>{
-			sqlUtil.connect(tx)
-
-			const dataToRemove = {partnerref_id: id}
-			const sql = `select * from ${refTableName} where partnerref_id=\${partnerref_id}`
-			const rowref = await tx.oneOrNone(sql, dataToRemove)
-
-			const logMetadata = {}
-
-			// apabila ada keperluan pengelohan data sebelum dihapus, lakukan di extender
-			if (typeof Extender.refDeleting === 'function') {
-				// export async function refDeleting(self, tx, rowref, logMetadata) {}
-				await Extender.refDeleting(self, tx, rowref, logMetadata)
-			}
-
-			const param = {partnerref_id: rowref.partnerref_id}
-			const cmd = sqlUtil.createDeleteCommand(refTableName, ['partnerref_id'])
-			const deletedRow = await cmd.execute(param)
-
-
-			// update timestamp pada header
-			tx.none(`update ${headerTableName} set _timestamp=$[_timestamp] where ${headerPrimaryKey}=$[pk]`, {
-				_timestamp: data_timestamp,
-				pk: rowref.partner_id
-			})
-
-			// apabila ada keperluan pengelohan data setelah dihapus, lakukan di extender
-			if (typeof Extender.refDeleted === 'function') {
-				// export async function refDeleted(self, tx, deletedRow, logMetadata) {}
-				await Extender.refDeleted(self, tx, deletedRow, logMetadata)
-			}					
-
-			partner_log(self, body, startTime, refTableName, rowref.partnerref_id, 'DELETE', {rowdata: deletedRow})
-			partner_log(self, body, startTime, headerTableName, rowref.partner_id, 'DELETE ROW REF', {partnerref_id: rowref.partnerref_id, tablename: refTableName}, `removed: ${rowref.partnerref_id}`)
-
-			return deletedRow
-		})
-	
-
-		return deletedRow
-	} catch (err) {
-		throw err
-	}
-}
-
-async function partner_refDeleteRows(self, body) {
-	const { data } = body 
-	const req = self.req
-	const user_id = req.session.user.userId
-	const startTime = process.hrtime.bigint();
-	const tablename = refTableName
-
-
-	try {
-
-
-		const data_timestamp = (new Date()).toISOString()
-
-		let partner_id
-		const result = await db.tx(async tx=>{
-			sqlUtil.connect(tx)
-
-			for (let id of data) {
-				const dataToRemove = {partnerref_id: id}
-				const sql = `select * from ${refTableName} where partnerref_id=\${partnerref_id}`
-				const rowref = await tx.oneOrNone(sql, dataToRemove)
-				partner_id = rowref.partner_id
-
-				const logMetadata = {}
-
-				
-				// apabila ada keperluan pengelohan data sebelum dihapus, lakukan di extender
-				if (typeof Extender.refDeleting === 'function') {
-					// async function refDeleting(self, tx, rowref, logMetadata) {}
-					await Extender.refDeleting(self, tx, rowref, logMetadata)
-				}
-
-				const param = {partnerref_id: rowref.partnerref_id}
-				const cmd = sqlUtil.createDeleteCommand(refTableName, ['partnerref_id'])
-				const deletedRow = await cmd.execute(param)
-
-				// update timestamp pada header
-				tx.none(`update ${headerTableName} set _timestamp=$[_timestamp] where ${headerPrimaryKey}=$[pk]`, {
-					_timestamp: data_timestamp,
-					pk: rowref.partner_id
-				})
-				
-				// apabila ada keperluan pengelohan data setelah dihapus, lakukan di extender
-				if (typeof Extender.refDeleted === 'function') {
-					// export async function refDeleted(self, tx, deletedRow, logMetadata) {}
-					await Extender.refDeleted(self, tx, deletedRow, logMetadata)
-				}					
-
-				partner_log(self, body, startTime, refTableName, rowref.partnerref_id, 'DELETE', {rowdata: deletedRow})
-				partner_log(self, body, startTime, headerTableName, rowref.partner_id, 'DELETE ROW REF', {partnerref_id: rowref.partnerref_id, tablename: refTableName}, `removed: ${rowref.partnerref_id}`)
-			}
-		})
-		
-
-		const res = {
-			deleted: true,
-			partner_id: partner_id,
-			message: ''
-		}
-
-		// apabila ada keperluan update info / pemrosesan data setelah hapus multirow, lakukan di extender
-		const fn_name = 'refRowsDeleted'
-		const fn = Extender[fn_name]
-		if (typeof fn === 'function') {
-			// export async function refRowsDeleted(self, db, res) {}
 			await fn(self, db, res)
 		}
 

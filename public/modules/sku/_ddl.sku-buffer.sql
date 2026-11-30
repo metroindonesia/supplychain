@@ -156,10 +156,6 @@ CREATE INDEX idx$public$skubuffer$_timestamp ON public.skubuffer (_timestamp);
 -- =============================================
 -- FOREIGN KEY CONSTRAINT
 -- =============================================
--- Drop Existing Foreign Key Constraint 
-ALTER TABLE public."skubuffer" DROP CONSTRAINT fk$public$skubuffer$site_id;
-
-
 -- Add Foreign Key Constraint  
 ALTER TABLE public."skubuffer"
 	ADD CONSTRAINT fk$public$skubuffer$site_id

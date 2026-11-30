@@ -143,11 +143,6 @@ CREATE INDEX idx$public$potype$_timestamp ON public.potype (_timestamp);
 -- =============================================
 -- UNIQUE INDEX
 -- =============================================
--- Drop existing unique index 
-alter table public."potype"
-	drop constraint uq$public$potype$potype_name;
-	
-
 -- Add unique index 
 alter table  public."potype"
 	add constraint uq$public$potype$potype_name unique (potype_name); 

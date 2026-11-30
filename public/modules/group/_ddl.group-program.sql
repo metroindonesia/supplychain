@@ -12,21 +12,6 @@ comment on table core."groupprogram" is '';
 
 
 -- =============================================
--- FIELD: groupprogram_isdisabled boolean
--- =============================================
--- ADD groupprogram_isdisabled
-alter table core."groupprogram" add groupprogram_isdisabled boolean not null default false;
-comment on column core."groupprogram".groupprogram_isdisabled is '';
-
--- MODIFY groupprogram_isdisabled
-alter table core."groupprogram"
-	alter column groupprogram_isdisabled type boolean,
-	ALTER COLUMN groupprogram_isdisabled SET DEFAULT false,
-	ALTER COLUMN groupprogram_isdisabled SET NOT NULL;
-comment on column core."groupprogram".groupprogram_isdisabled is '';
-
-
--- =============================================
 -- FIELD: program_id int
 -- =============================================
 -- ADD program_id
@@ -39,6 +24,21 @@ alter table core."groupprogram"
 	ALTER COLUMN program_id DROP DEFAULT,
 	ALTER COLUMN program_id DROP NOT NULL;
 comment on column core."groupprogram".program_id is '';
+
+
+-- =============================================
+-- FIELD: groupprogram_isdisabled boolean
+-- =============================================
+-- ADD groupprogram_isdisabled
+alter table core."groupprogram" add groupprogram_isdisabled boolean not null default false;
+comment on column core."groupprogram".groupprogram_isdisabled is '';
+
+-- MODIFY groupprogram_isdisabled
+alter table core."groupprogram"
+	alter column groupprogram_isdisabled type boolean,
+	ALTER COLUMN groupprogram_isdisabled SET DEFAULT false,
+	ALTER COLUMN groupprogram_isdisabled SET NOT NULL;
+comment on column core."groupprogram".groupprogram_isdisabled is '';
 
 
 -- =============================================

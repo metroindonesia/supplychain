@@ -460,7 +460,6 @@ CREATE INDEX idx$public$movitem$_timestamp ON public.movitem (_timestamp);
 ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$poitem_id;
 ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$sku_id;
 ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$brand_id;
-ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$unit_id;
 ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$uom_id;
 ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$curr_id;
 ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$batch_id;

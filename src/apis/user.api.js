@@ -118,12 +118,16 @@ export default class extends Api {
 			
 }	
 
-// init module
+
+
+/**
+ * Menginisialisasi data awal modul apps untuk pengguna yang sedang login.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request
+ * @returns {Promise<object>} Data konfigurasi awal modul apps
+ */
 async function user_init(self, body) {
 	const req = self.req
-
-	// set sid untuk session ini, diperlukan ini agar session aktif
-	// req.session.sid = req.sessionID
 
 	try {
 		// ambil data app dari database
@@ -144,7 +148,6 @@ async function user_init(self, body) {
 			userId: req.session.user.userId,
 			userName: req.session.user.userName,
 			userFullname: req.session.userFullname,
-			sid: req.session.sid ,
 			notifierId: Api.generateNotifierId(moduleName, req.sessionID),
 			notifierSocket: req.app.locals.appConfig.notifierSocket,
 			appName: req.app.locals.appConfig.appName,
@@ -167,20 +170,32 @@ async function user_init(self, body) {
 }
 
 
-// execute extender function
+/**
+ * Menjalankan fungsi extender secara aman berdasarkan fnName.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi fnName dan parameter tambahan
+ * @returns {Promise<any>} Hasil eksekusi fungsi extender
+ */
 async function user_execute(self, body) {
-	const { fnName } = body
+	try {
+		if (!body || typeof body.fnName !== 'string' || body.fnName.trim() === '') {
+			throw new Error('fnName belum didefinisikan di api call')
+		}
 
-	if (fnName==null || fnName=='') {
-		throw new Error('fnName belum didefinisikan di api call') 
-	}
+		const fnName = body.fnName.trim()
+		if (!/^[a-zA-Z0-9_]+$/.test(fnName)) {
+			throw new Error('fnName tidak valid')
+		}
 
-	if (typeof Extender[fnName] === 'function') {
-		// export async function [fnName](self, db, body, user_log) {}
-		return await Extender[fnName](self, db, body, user_log)
-	} else {
-		// api function extender tidak ditemukan
-		throw new Error(`${fnName} tidak ditmukan di extender`)
+		if (Object.hasOwn(Extender, fnName) && typeof Extender[fnName] === 'function') {
+			// export async function [fnName](self, db, body, user_log) {}
+			return await Extender[fnName](self, db, body, user_log)
+		} else {
+			// api function extender tidak ditemukan
+			throw new Error(`${fnName} tidak ditemukan di extender`)
+		}
+	} catch (err) {
+		throw err
 	}
 }
 
@@ -205,15 +220,29 @@ async function user_log(self, body, startTime, tablename, id, action, data={}, r
 
 
 
+/**
+ * Mengambil daftar data header user dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function user_headerList(self, body) {
 	const tablename = headerTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
-		searchtext: `user_name ILIKE '%' || \${searchtext} || '%'`,
+		searchtext: `apps_id = \${searchtext} OR apps_name ILIKE '%' || \${searchtext} || '%'`,
 	};
 
 	try {
 	
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+		
 		// jika tidak ada default searchtext
 		if (searchMap.searchtext===undefined) {
 			throw new Error(`'searchtext' belum didefinisikan di searchMap`)	
@@ -235,14 +264,13 @@ async function user_headerList(self, body) {
 			await Extender.headerListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort,
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -254,7 +282,7 @@ async function user_headerList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			 
 			// pasang extender di sini
@@ -267,13 +295,13 @@ async function user_headerList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 		return {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -283,11 +311,22 @@ async function user_headerList(self, body) {
 	}
 }
 
+/**
+ * Mengambil detail satu data header user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function user_headerOpen(self, body) {
 	const tablename = headerTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { user_id: id }
 		const searchMap = { user_id: `user_id = \${user_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -332,14 +371,27 @@ async function user_headerOpen(self, body) {
 }
 
 
+
+/**
+ * Membuat data header user baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function user_headerCreate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = headerTableName
 
 	try {
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -403,14 +455,32 @@ async function user_headerCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data header user yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function user_headerUpdate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = headerTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.user_id !== 'string' || data.user_id.trim() === '') {
+			throw new Error('invalid key user_id pada data')
+		}
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -459,14 +529,24 @@ async function user_headerUpdate(self, body) {
 }
 
 
+/**
+ * Menghapus data header user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function user_headerDelete(self, body) {
-	const { source, id } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = headerTableName
 
 	try {
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -760,21 +840,35 @@ async function user_headerDelete(self, body) {
 
 // login	
 
+
+
+/**
+ * Mengambil daftar data login user dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function user_loginList(self, body) {
 	const tablename = loginTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		user_id: `user_id=try_cast_bigint(\${user_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.userlogin_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.userlogin_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -790,14 +884,13 @@ async function user_loginList(self, body) {
 			await Extender.loginListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -808,7 +901,7 @@ async function user_loginList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			 
 			// pasang extender di sini
@@ -821,14 +914,14 @@ async function user_loginList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -844,11 +937,23 @@ async function user_loginList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data login user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function user_loginOpen(self, body) {
 	const tablename = loginTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { userlogin_id: id }
 		const searchMap = { userlogin_id: `userlogin_id = \${userlogin_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -894,14 +999,29 @@ async function user_loginOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data login user baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function user_loginCreate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = loginTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -972,14 +1092,33 @@ async function user_loginCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data login user yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function user_loginUpdate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = loginTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.userlogin_id !== 'string' || data.userlogin_id.trim() === '') {
+			throw new Error('invalid key userlogin_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -1034,8 +1173,14 @@ async function user_loginUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data login user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function user_loginDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -1044,6 +1189,12 @@ async function user_loginDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -1090,8 +1241,15 @@ async function user_loginDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function user_loginDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -1099,8 +1257,14 @@ async function user_loginDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let user_id
@@ -1167,21 +1331,35 @@ async function user_loginDeleteRows(self, body) {
 
 // prop	
 
+
+
+/**
+ * Mengambil daftar data prop user dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function user_propList(self, body) {
 	const tablename = propTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		user_id: `user_id=try_cast_bigint(\${user_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.userprop_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.userprop_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -1197,14 +1375,13 @@ async function user_propList(self, body) {
 			await Extender.propListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -1215,7 +1392,7 @@ async function user_propList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			 
 			// pasang extender di sini
@@ -1228,14 +1405,14 @@ async function user_propList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -1251,11 +1428,23 @@ async function user_propList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data prop user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function user_propOpen(self, body) {
 	const tablename = propTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { userprop_id: id }
 		const searchMap = { userprop_id: `userprop_id = \${userprop_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -1301,14 +1490,29 @@ async function user_propOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data prop user baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function user_propCreate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = propTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -1379,14 +1583,33 @@ async function user_propCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data prop user yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function user_propUpdate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = propTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.userprop_id !== 'string' || data.userprop_id.trim() === '') {
+			throw new Error('invalid key userprop_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -1441,8 +1664,14 @@ async function user_propUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data prop user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function user_propDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -1451,6 +1680,12 @@ async function user_propDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -1497,8 +1732,15 @@ async function user_propDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function user_propDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -1506,8 +1748,14 @@ async function user_propDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let user_id
@@ -1574,21 +1822,35 @@ async function user_propDeleteRows(self, body) {
 
 // group	
 
+
+
+/**
+ * Mengambil daftar data group user dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function user_groupList(self, body) {
 	const tablename = groupTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		user_id: `user_id=try_cast_bigint(\${user_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.usergroup_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.usergroup_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -1604,14 +1866,13 @@ async function user_groupList(self, body) {
 			await Extender.groupListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -1622,7 +1883,7 @@ async function user_groupList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: group_name dari field group_name pada table core.group dimana (core.group.group_id = core.user.group_id)
 			if (row.group_id !== undefined) {
@@ -1640,14 +1901,14 @@ async function user_groupList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -1663,11 +1924,23 @@ async function user_groupList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data group user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function user_groupOpen(self, body) {
 	const tablename = groupTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { usergroup_id: id }
 		const searchMap = { usergroup_id: `usergroup_id = \${usergroup_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -1718,14 +1991,29 @@ async function user_groupOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data group user baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function user_groupCreate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = groupTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -1796,14 +2084,33 @@ async function user_groupCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data group user yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function user_groupUpdate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = groupTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.usergroup_id !== 'string' || data.usergroup_id.trim() === '') {
+			throw new Error('invalid key usergroup_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -1858,8 +2165,14 @@ async function user_groupUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data group user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function user_groupDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -1868,6 +2181,12 @@ async function user_groupDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -1914,8 +2233,15 @@ async function user_groupDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function user_groupDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -1923,8 +2249,14 @@ async function user_groupDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let user_id
@@ -1991,21 +2323,35 @@ async function user_groupDeleteRows(self, body) {
 
 // favourite	
 
+
+
+/**
+ * Mengambil daftar data favourite user dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function user_favouriteList(self, body) {
 	const tablename = favouriteTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		user_id: `user_id=try_cast_bigint(\${user_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.userfavouriteprogram_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.userfavouriteprogram_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -2021,14 +2367,13 @@ async function user_favouriteList(self, body) {
 			await Extender.favouriteListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -2039,7 +2384,7 @@ async function user_favouriteList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: program_name dari field program_name pada table core.program dimana (core.program.program_id = core.user.program_id)
 			if (row.program_id !== undefined) {
@@ -2057,14 +2402,14 @@ async function user_favouriteList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -2080,11 +2425,23 @@ async function user_favouriteList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data favourite user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function user_favouriteOpen(self, body) {
 	const tablename = favouriteTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { userfavouriteprogram_id: id }
 		const searchMap = { userfavouriteprogram_id: `userfavouriteprogram_id = \${userfavouriteprogram_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -2135,14 +2492,29 @@ async function user_favouriteOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data favourite user baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function user_favouriteCreate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = favouriteTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -2213,14 +2585,33 @@ async function user_favouriteCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data favourite user yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function user_favouriteUpdate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = favouriteTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.userfavouriteprogram_id !== 'string' || data.userfavouriteprogram_id.trim() === '') {
+			throw new Error('invalid key userfavouriteprogram_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -2275,8 +2666,14 @@ async function user_favouriteUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data favourite user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function user_favouriteDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -2285,6 +2682,12 @@ async function user_favouriteDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -2331,8 +2734,15 @@ async function user_favouriteDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function user_favouriteDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -2340,8 +2750,14 @@ async function user_favouriteDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let user_id
@@ -2408,21 +2824,35 @@ async function user_favouriteDeleteRows(self, body) {
 
 // role	
 
+
+
+/**
+ * Mengambil daftar data role user dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function user_roleList(self, body) {
 	const tablename = roleTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		user_id: `user_id=try_cast_bigint(\${user_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.userrole_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.userrole_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -2438,14 +2868,13 @@ async function user_roleList(self, body) {
 			await Extender.roleListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -2456,7 +2885,7 @@ async function user_roleList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: role_name dari field role_name pada table core.role dimana (core.role.role_id = core.user.role_id)
 			if (row.role_id !== undefined) {
@@ -2474,14 +2903,14 @@ async function user_roleList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -2497,11 +2926,23 @@ async function user_roleList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data role user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function user_roleOpen(self, body) {
 	const tablename = roleTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { userrole_id: id }
 		const searchMap = { userrole_id: `userrole_id = \${userrole_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -2552,14 +2993,29 @@ async function user_roleOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data role user baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function user_roleCreate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = roleTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -2630,14 +3086,33 @@ async function user_roleCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data role user yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function user_roleUpdate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = roleTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.userrole_id !== 'string' || data.userrole_id.trim() === '') {
+			throw new Error('invalid key userrole_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -2692,8 +3167,14 @@ async function user_roleUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data role user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function user_roleDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -2702,6 +3183,12 @@ async function user_roleDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -2748,8 +3235,15 @@ async function user_roleDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function user_roleDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -2757,8 +3251,14 @@ async function user_roleDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let user_id
@@ -2825,21 +3325,35 @@ async function user_roleDeleteRows(self, body) {
 
 // unit	
 
+
+
+/**
+ * Mengambil daftar data unit user dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function user_unitList(self, body) {
 	const tablename = unitTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		user_id: `user_id=try_cast_bigint(\${user_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.userunit_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.userunit_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -2855,14 +3369,13 @@ async function user_unitList(self, body) {
 			await Extender.unitListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -2873,7 +3386,7 @@ async function user_unitList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: unit_name dari field unit_name pada table public.unit dimana (public.unit.unit_id = core.user.unit_id)
 			if (row.unit_id !== undefined) {
@@ -2898,14 +3411,14 @@ async function user_unitList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -2921,11 +3434,23 @@ async function user_unitList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data unit user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function user_unitOpen(self, body) {
 	const tablename = unitTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { userunit_id: id }
 		const searchMap = { userunit_id: `userunit_id = \${userunit_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -2983,14 +3508,29 @@ async function user_unitOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data unit user baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function user_unitCreate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = unitTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -3061,14 +3601,33 @@ async function user_unitCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data unit user yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function user_unitUpdate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = unitTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.userunit_id !== 'string' || data.userunit_id.trim() === '') {
+			throw new Error('invalid key userunit_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -3123,8 +3682,14 @@ async function user_unitUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data unit user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function user_unitDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -3133,6 +3698,12 @@ async function user_unitDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -3179,8 +3750,15 @@ async function user_unitDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function user_unitDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -3188,8 +3766,14 @@ async function user_unitDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let user_id
@@ -3256,21 +3840,35 @@ async function user_unitDeleteRows(self, body) {
 
 // brand	
 
+
+
+/**
+ * Mengambil daftar data brand user dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function user_brandList(self, body) {
 	const tablename = brandTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		user_id: `user_id=try_cast_bigint(\${user_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.userbrand_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.userbrand_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -3286,14 +3884,13 @@ async function user_brandList(self, body) {
 			await Extender.brandListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -3304,7 +3901,7 @@ async function user_brandList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: brand_name dari field brand_name pada table public.brand dimana (public.brand.brand_id = core.user.brand_id)
 			if (row.brand_id !== undefined) {
@@ -3329,14 +3926,14 @@ async function user_brandList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -3352,11 +3949,23 @@ async function user_brandList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data brand user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function user_brandOpen(self, body) {
 	const tablename = brandTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { userbrand_id: id }
 		const searchMap = { userbrand_id: `userbrand_id = \${userbrand_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -3414,14 +4023,29 @@ async function user_brandOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data brand user baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function user_brandCreate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = brandTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -3492,14 +4116,33 @@ async function user_brandCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data brand user yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function user_brandUpdate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = brandTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.userbrand_id !== 'string' || data.userbrand_id.trim() === '') {
+			throw new Error('invalid key userbrand_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -3554,8 +4197,14 @@ async function user_brandUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data brand user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function user_brandDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -3564,6 +4213,12 @@ async function user_brandDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -3610,8 +4265,15 @@ async function user_brandDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function user_brandDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -3619,8 +4281,14 @@ async function user_brandDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let user_id
@@ -3687,21 +4355,35 @@ async function user_brandDeleteRows(self, body) {
 
 // site	
 
+
+
+/**
+ * Mengambil daftar data site user dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function user_siteList(self, body) {
 	const tablename = siteTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		user_id: `user_id=try_cast_bigint(\${user_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.usersite_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.usersite_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -3717,14 +4399,13 @@ async function user_siteList(self, body) {
 			await Extender.siteListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -3735,7 +4416,7 @@ async function user_siteList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: site_name dari field site_name pada table public.site dimana (public.site.site_id = core.user.site_id)
 			if (row.site_id !== undefined) {
@@ -3760,14 +4441,14 @@ async function user_siteList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -3783,11 +4464,23 @@ async function user_siteList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data site user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function user_siteOpen(self, body) {
 	const tablename = siteTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { usersite_id: id }
 		const searchMap = { usersite_id: `usersite_id = \${usersite_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -3845,14 +4538,29 @@ async function user_siteOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data site user baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function user_siteCreate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = siteTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -3923,14 +4631,33 @@ async function user_siteCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data site user yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function user_siteUpdate(self, body) {
-	const { source='user', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = siteTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'user', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.usersite_id !== 'string' || data.usersite_id.trim() === '') {
+			throw new Error('invalid key usersite_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -3985,8 +4712,14 @@ async function user_siteUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data site user berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function user_siteDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -3995,6 +4728,12 @@ async function user_siteDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -4041,8 +4780,15 @@ async function user_siteDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function user_siteDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -4050,8 +4796,14 @@ async function user_siteDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let user_id

@@ -2,6 +2,7 @@ import Context from './sku-context.mjs'
 
 
 export const extenderHeader = null
+export const extenderBuffer = null
 
 
 

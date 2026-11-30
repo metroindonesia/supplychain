@@ -65,12 +65,16 @@ export default class extends Api {
 			
 }	
 
-// init module
+
+
+/**
+ * Menginisialisasi data awal modul apps untuk pengguna yang sedang login.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request
+ * @returns {Promise<object>} Data konfigurasi awal modul apps
+ */
 async function po_init(self, body) {
 	const req = self.req
-
-	// set sid untuk session ini, diperlukan ini agar session aktif
-	// req.session.sid = req.sessionID
 
 	try {
 		// ambil data app dari database
@@ -91,7 +95,6 @@ async function po_init(self, body) {
 			userId: req.session.user.userId,
 			userName: req.session.user.userName,
 			userFullname: req.session.userFullname,
-			sid: req.session.sid ,
 			notifierId: Api.generateNotifierId(moduleName, req.sessionID),
 			notifierSocket: req.app.locals.appConfig.notifierSocket,
 			appName: req.app.locals.appConfig.appName,
@@ -114,20 +117,32 @@ async function po_init(self, body) {
 }
 
 
-// execute extender function
+/**
+ * Menjalankan fungsi extender secara aman berdasarkan fnName.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi fnName dan parameter tambahan
+ * @returns {Promise<any>} Hasil eksekusi fungsi extender
+ */
 async function po_execute(self, body) {
-	const { fnName } = body
+	try {
+		if (!body || typeof body.fnName !== 'string' || body.fnName.trim() === '') {
+			throw new Error('fnName belum didefinisikan di api call')
+		}
 
-	if (fnName==null || fnName=='') {
-		throw new Error('fnName belum didefinisikan di api call') 
-	}
+		const fnName = body.fnName.trim()
+		if (!/^[a-zA-Z0-9_]+$/.test(fnName)) {
+			throw new Error('fnName tidak valid')
+		}
 
-	if (typeof Extender[fnName] === 'function') {
-		// export async function [fnName](self, db, body, po_log) {}
-		return await Extender[fnName](self, db, body, po_log)
-	} else {
-		// api function extender tidak ditemukan
-		throw new Error(`${fnName} tidak ditmukan di extender`)
+		if (Object.hasOwn(Extender, fnName) && typeof Extender[fnName] === 'function') {
+			// export async function [fnName](self, db, body, po_log) {}
+			return await Extender[fnName](self, db, body, po_log)
+		} else {
+			// api function extender tidak ditemukan
+			throw new Error(`${fnName} tidak ditemukan di extender`)
+		}
+	} catch (err) {
+		throw err
 	}
 }
 
@@ -152,15 +167,29 @@ async function po_log(self, body, startTime, tablename, id, action, data={}, rem
 
 
 
+/**
+ * Mengambil daftar data header po dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function po_headerList(self, body) {
 	const tablename = headerTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
-		searchtext: `po_doc = \${searchtext} OR po_descr ILIKE '%' || \${searchtext} || '%'`,
+		searchtext: `apps_id = \${searchtext} OR apps_name ILIKE '%' || \${searchtext} || '%'`,
 	};
 
 	try {
 	
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+		
 		// jika tidak ada default searchtext
 		if (searchMap.searchtext===undefined) {
 			throw new Error(`'searchtext' belum didefinisikan di searchMap`)	
@@ -182,14 +211,13 @@ async function po_headerList(self, body) {
 			await Extender.headerListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort,
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -201,7 +229,7 @@ async function po_headerList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: potype_name dari field potype_name pada table public.potype dimana (public.potype.potype_id = public.po.potype_id)
 			if (row.potype_id !== undefined) {
@@ -254,13 +282,13 @@ async function po_headerList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 		return {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -270,11 +298,22 @@ async function po_headerList(self, body) {
 	}
 }
 
+/**
+ * Mengambil detail satu data header po berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function po_headerOpen(self, body) {
 	const tablename = headerTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { po_id: id }
 		const searchMap = { po_id: `po_id = \${po_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -359,14 +398,27 @@ async function po_headerOpen(self, body) {
 }
 
 
+
+/**
+ * Membuat data header po baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function po_headerCreate(self, body) {
-	const { source='po', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = headerTableName
 
 	try {
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'po', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -433,14 +485,32 @@ async function po_headerCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data header po yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function po_headerUpdate(self, body) {
-	const { source='po', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = headerTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'po', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.po_id !== 'string' || data.po_id.trim() === '') {
+			throw new Error('invalid key po_id pada data')
+		}
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -489,14 +559,24 @@ async function po_headerUpdate(self, body) {
 }
 
 
+/**
+ * Menghapus data header po berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function po_headerDelete(self, body) {
-	const { source, id } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = headerTableName
 
 	try {
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -604,21 +684,35 @@ async function po_headerDelete(self, body) {
 
 // item	
 
+
+
+/**
+ * Mengambil daftar data item po dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function po_itemList(self, body) {
 	const tablename = itemTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		po_id: `po_id=try_cast_bigint(\${po_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.poitem_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.poitem_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -634,14 +728,13 @@ async function po_itemList(self, body) {
 			await Extender.itemListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -652,7 +745,7 @@ async function po_itemList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: sku_code dari field sku_code pada table public.sku dimana (public.sku.sku_id = public.po.sku_id)
 			if (row.sku_id !== undefined) {
@@ -695,14 +788,14 @@ async function po_itemList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -718,11 +811,23 @@ async function po_itemList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data item po berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function po_itemOpen(self, body) {
 	const tablename = itemTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { poitem_id: id }
 		const searchMap = { poitem_id: `poitem_id = \${poitem_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -798,14 +903,29 @@ async function po_itemOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data item po baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function po_itemCreate(self, body) {
-	const { source='po', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = itemTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'po', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -876,14 +996,33 @@ async function po_itemCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data item po yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function po_itemUpdate(self, body) {
-	const { source='po', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = itemTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'po', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.poitem_id !== 'string' || data.poitem_id.trim() === '') {
+			throw new Error('invalid key poitem_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -938,8 +1077,14 @@ async function po_itemUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data item po berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function po_itemDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -948,6 +1093,12 @@ async function po_itemDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -994,8 +1145,15 @@ async function po_itemDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function po_itemDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -1003,8 +1161,14 @@ async function po_itemDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let po_id
@@ -1071,21 +1235,35 @@ async function po_itemDeleteRows(self, body) {
 
 // cost	
 
+
+
+/**
+ * Mengambil daftar data cost po dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function po_costList(self, body) {
 	const tablename = costTableName
-	const { criteria={}, limit=0, offset=0, columns=[], sort={} } = body
 	const searchMap = {
 		po_id: `po_id=try_cast_bigint(\${po_id}, 0)`,
 	};
 
-
-	if (Object.keys(sort).length === 0) {
-		sort.pocost_id = 'asc'
-	}
-
-
 	try {
-	
+
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+
+		if (Object.keys(sort).length === 0) {
+			sort.pocost_id = 'asc'
+		}
+
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
 			if (criteria[cname]==='' || criteria[cname]===null) {
@@ -1101,14 +1279,13 @@ async function po_costList(self, body) {
 			await Extender.costListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit==0 ? 10 : limit
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
 			tablename: args.tablename, 
 			columns, 
 			whereClause, 
 			sort: args.sqlSort ?? sort, 
-			limit:max_rows+1, 
+			limit: maxRows + 1, 
 			offset, 
 			queryParams
 		})
@@ -1119,7 +1296,7 @@ async function po_costList(self, body) {
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i>max_rows) { break }
+			if (i>maxRows) { break }
 
 			// lookup: comp_name dari field comp_name pada table public.comp dimana (public.comp.comp_id = public.po.comp_id)
 			if (row.comp_id !== undefined) {
@@ -1142,14 +1319,14 @@ async function po_costList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length>max_rows) {
-			nextoffset = offset+max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 
 		const listData = {
 			criteria: criteria,
-			limit:  max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -1165,11 +1342,23 @@ async function po_costList(self, body) {
 	}
 }
 
+
+/**
+ * Mengambil detail satu data cost po berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function po_costOpen(self, body) {
 	const tablename = costTableName
 
 	try {
-		const { id } = body 
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { pocost_id: id }
 		const searchMap = { pocost_id: `pocost_id = \${pocost_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -1225,14 +1414,29 @@ async function po_costOpen(self, body) {
 	}
 }
 
+
+/**
+ * Membuat data cost po baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function po_costCreate(self, body) {
-	const { source='po', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = costTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'po', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -1303,14 +1507,33 @@ async function po_costCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data cost po yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function po_costUpdate(self, body) {
-	const { source='po', data={} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = costTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'po', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.pocost_id !== 'string' || data.pocost_id.trim() === '') {
+			throw new Error('invalid key pocost_id pada data')
+		}
+
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -1365,8 +1588,14 @@ async function po_costUpdate(self, body) {
 	}
 }
 
+
+/**
+ * Menghapus data cost po berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function po_costDelete(self, body) {
-	const { source, id } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
@@ -1375,6 +1604,12 @@ async function po_costDelete(self, body) {
 	try {
 
 		const data_timestamp = (new Date()).toISOString()
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -1421,8 +1656,15 @@ async function po_costDelete(self, body) {
 	}
 }
 
+
+
+/**
+ * Menghapus beberapa baris item registrasi berdasarkan daftar id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi array data (daftar regitem_id)
+ * @returns {Promise<object>} Status penghapusan dan reg_id terkait
+ */
 async function po_costDeleteRows(self, body) {
-	const { data } = body 
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
@@ -1430,8 +1672,14 @@ async function po_costDeleteRows(self, body) {
 
 
 	try {
-
-
+		if (!body || !Array.isArray(body.data) || body.data.length === 0) {
+			throw new Error('data tidak valid atau kosong')
+		}
+		if (body.data.length > 500) {
+			throw new Error('jumlah data melebihi batas maksimal (500)')
+		}
+	
+		const data = body.data
 		const data_timestamp = (new Date()).toISOString()
 
 		let po_id

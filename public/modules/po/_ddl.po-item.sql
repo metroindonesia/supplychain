@@ -338,8 +338,6 @@ CREATE INDEX idx$public$poitem$_timestamp ON public.poitem (_timestamp);
 -- =============================================
 -- Drop Existing Foreign Key Constraint 
 ALTER TABLE public."poitem" DROP CONSTRAINT fk$public$poitem$sku_id;
-ALTER TABLE public."poitem" DROP CONSTRAINT fk$public$poitem$product_id;
-ALTER TABLE public."poitem" DROP CONSTRAINT fk$public$poitem$curr_id;
 ALTER TABLE public."poitem" DROP CONSTRAINT fk$public$poitem$uom_id;
 
 

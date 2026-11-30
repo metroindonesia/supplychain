@@ -202,7 +202,6 @@ CREATE INDEX idx$public$variance$_timestamp ON public.variance (_timestamp);
 -- FOREIGN KEY CONSTRAINT
 -- =============================================
 -- Drop Existing Foreign Key Constraint 
-ALTER TABLE public."variance" DROP CONSTRAINT fk$public$variance$variancetype_id;
 ALTER TABLE public."variance" DROP CONSTRAINT fk$public$variance$brand_id;
 ALTER TABLE public."variance" DROP CONSTRAINT fk$public$variance$product_id;
 

@@ -128,6 +128,11 @@ CREATE INDEX idx$public$movtype$_timestamp ON public.movtype (_timestamp);
 -- =============================================
 -- UNIQUE INDEX
 -- =============================================
+-- Drop existing unique index 
+alter table public."movtype"
+	drop constraint uq$public$movtype$movtype_code;
+	
+
 -- Add unique index 
 alter table  public."movtype"
 	add constraint uq$public$movtype$movtype_code unique (movtype_code); 

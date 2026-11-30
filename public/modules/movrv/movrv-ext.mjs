@@ -2,6 +2,7 @@ import Context from './movrv-context.mjs'
 
 
 export const extenderHeader = null
+export const extenderItem = null
 
 
 const _sku_id = 'movrvItemEdit-obj_sku_id'

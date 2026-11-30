@@ -248,6 +248,17 @@ CREATE INDEX idx$public$periode$_timestamp ON public.periode (_timestamp);
 -- =============================================
 -- UNIQUE INDEX
 -- =============================================
+-- Drop existing unique index 
+alter table public."periode"
+	drop constraint uq$public$periode$periode_name;
+
+alter table public."periode"
+	drop constraint uq$public$periode$periode_yearmonth;
+
+alter table public."periode"
+	drop constraint uq$public$periode$previous_periode_id;
+	
+
 -- Add unique index 
 alter table  public."periode"
 	add constraint uq$public$periode$periode_yearmonth unique (periode_year, periode_month); 

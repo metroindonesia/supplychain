@@ -171,11 +171,6 @@ CREATE INDEX idx$public$pocost$_timestamp ON public.pocost (_timestamp);
 -- =============================================
 -- FOREIGN KEY CONSTRAINT
 -- =============================================
--- Drop Existing Foreign Key Constraint 
-ALTER TABLE public."pocost" DROP CONSTRAINT fk$public$pocost$comp_id;
-ALTER TABLE public."pocost" DROP CONSTRAINT fk$public$pocost$curr_id;
-
-
 -- Add Foreign Key Constraint  
 ALTER TABLE public."pocost"
 	ADD CONSTRAINT fk$public$pocost$comp_id

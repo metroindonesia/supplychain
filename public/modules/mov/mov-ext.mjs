@@ -2,6 +2,7 @@ import Context from './mov-context.mjs'
 
 
 export const extenderHeader = null
+export const extenderItem = null
 
 
 

@@ -2,6 +2,7 @@ import Context from './sea-context.mjs'
 
 
 export const extenderHeader = null
+export const extenderRef = null
 
 
 

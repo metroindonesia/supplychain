@@ -2,6 +2,9 @@ import Context from './regtype-context.mjs'
 
 
 export const extenderHeader = null
+export const extenderBrand = null
+export const extenderUnit = null
+export const extenderSetting = null
 
 
 

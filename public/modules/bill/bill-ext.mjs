@@ -2,6 +2,9 @@ import Context from './bill-context.mjs'
 
 
 export const extenderHeader = null
+export const extenderDetil = null
+export const extenderRv = null
+
 
 
 

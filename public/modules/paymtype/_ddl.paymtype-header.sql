@@ -203,6 +203,11 @@ CREATE INDEX idx$public$paymtype$_timestamp ON public.paymtype (_timestamp);
 -- =============================================
 -- UNIQUE INDEX
 -- =============================================
+-- Drop existing unique index 
+alter table public."paymtype"
+	drop constraint uq$public$paymtype$paymtype_name;
+	
+
 -- Add unique index 
 alter table  public."paymtype"
 	add constraint uq$public$paymtype$paymtype_name unique (paymtype_name); 

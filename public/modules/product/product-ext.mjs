@@ -2,6 +2,9 @@ import Context from './product-context.mjs'
 
 
 export const extenderHeader = null
+export const extenderVariance = null
+export const extenderProp = null
+export const extenderChannel = null
 
 
 

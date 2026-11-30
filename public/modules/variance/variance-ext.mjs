@@ -2,6 +2,7 @@ import Context from './variance-context.mjs'
 
 
 export const extenderHeader = null
+export const extenderProp = null
 
 
 

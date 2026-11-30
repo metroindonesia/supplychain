@@ -8,7 +8,7 @@ import pgp from 'pg-promise';
 import db from '@agung_dhewe/webapps/src/db.js'
 import Api from '@agung_dhewe/webapps/src/api.js'
 import sqlUtil from '@agung_dhewe/pgsqlc'
-import context from '@agung_dhewe/webapps/src/context.js'
+import context from '@agung_dhewe/webapps/src/context.js'  
 import { getProgramSetting } from '@agung_dhewe/webapps/src/helper.js'
 import logger from '@agung_dhewe/webapps/src/logger.js'
 
@@ -16,8 +16,8 @@ import * as Extender from './extenders/periode.apiext.js'
 
 const moduleName = 'periode'
 const headerSectionName = 'header'
-const headerTableName = 'public.periode'
-const headerPrimaryKey = 'periode_id'
+const headerTableName = 'public.periode' 
+const headerPrimaryKey = 'periode_id' 	
 
 // api: account
 export default class extends Api {
@@ -38,19 +38,23 @@ export default class extends Api {
 	// header
 	async headerList(body) { return await periode_headerList(this, body) }
 	async headerOpen(body) { return await periode_headerOpen(this, body) }
-	async headerUpdate(body) { return await periode_headerUpdate(this, body) }
-	async headerCreate(body) { return await periode_headerCreate(this, body) }
+	async headerUpdate(body) { return await periode_headerUpdate(this, body)}
+	async headerCreate(body) { return await periode_headerCreate(this, body)}
 	async headerDelete(body) { return await periode_headerDelete(this, body) }
 
+			
+}	
 
-}
 
-// init module
+
+/**
+ * Menginisialisasi data awal modul apps untuk pengguna yang sedang login.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request
+ * @returns {Promise<object>} Data konfigurasi awal modul apps
+ */
 async function periode_init(self, body) {
 	const req = self.req
-
-	// set sid untuk session ini, diperlukan ini agar session aktif
-	// req.session.sid = req.sessionID
 
 	try {
 		// ambil data app dari database
@@ -71,7 +75,6 @@ async function periode_init(self, body) {
 			userId: req.session.user.userId,
 			userName: req.session.user.userName,
 			userFullname: req.session.userFullname,
-			sid: req.session.sid,
 			notifierId: Api.generateNotifierId(moduleName, req.sessionID),
 			notifierSocket: req.app.locals.appConfig.notifierSocket,
 			appName: req.app.locals.appConfig.appName,
@@ -80,50 +83,62 @@ async function periode_init(self, body) {
 				program: programSetting
 			}
 		}
-
+		
 		if (typeof Extender.periode_init === 'function') {
 			// export async function periode_init(self, initialData) {}
 			await Extender.periode_init(self, initialData)
 		}
 
 		return initialData
-
+		
 	} catch (err) {
 		throw err
 	}
 }
 
 
-// execute extender function
+/**
+ * Menjalankan fungsi extender secara aman berdasarkan fnName.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi fnName dan parameter tambahan
+ * @returns {Promise<any>} Hasil eksekusi fungsi extender
+ */
 async function periode_execute(self, body) {
-	const { fnName } = body
+	try {
+		if (!body || typeof body.fnName !== 'string' || body.fnName.trim() === '') {
+			throw new Error('fnName belum didefinisikan di api call')
+		}
 
-	if (fnName == null || fnName == '') {
-		throw new Error('fnName belum didefinisikan di api call')
-	}
+		const fnName = body.fnName.trim()
+		if (!/^[a-zA-Z0-9_]+$/.test(fnName)) {
+			throw new Error('fnName tidak valid')
+		}
 
-	if (typeof Extender[fnName] === 'function') {
-		// export async function [fnName](self, db, body, periode_log) {}
-		return await Extender[fnName](self, db, body, periode_log)
-	} else {
-		// api function extender tidak ditemukan
-		throw new Error(`${fnName} tidak ditmukan di extender`)
+		if (Object.hasOwn(Extender, fnName) && typeof Extender[fnName] === 'function') {
+			// export async function [fnName](self, db, body, periode_log) {}
+			return await Extender[fnName](self, db, body, periode_log)
+		} else {
+			// api function extender tidak ditemukan
+			throw new Error(`${fnName} tidak ditemukan di extender`)
+		}
+	} catch (err) {
+		throw err
 	}
 }
 
 
 // data logging
-async function periode_log(self, body, startTime, tablename, id, action, data = {}, remark = '') {
+async function periode_log(self, body, startTime, tablename, id, action, data={}, remark='') {
 	const { source } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const user_name = req.session.user.userFullname
 	const ipaddress = req.ip
-	const metadata = JSON.stringify({ ...{ source: source }, ...data })
+	const metadata = JSON.stringify({...{source:source}, ...data})
 	const endTime = process.hrtime.bigint();
 	const executionTimeMs = Number((endTime - startTime) / 1_000_000n); // hasil dalam ms tanpa desimal
-
-	const logdata = { id, user_id, user_name, moduleName, action, tablename, executionTimeMs, remark, metadata, ipaddress }
+	
+	const logdata = {id, user_id, user_name, moduleName, action, tablename, executionTimeMs, remark, metadata, ipaddress}
 	const ret = await logger.log(logdata)
 	return ret
 }
@@ -132,24 +147,38 @@ async function periode_log(self, body, startTime, tablename, id, action, data = 
 
 
 
+/**
+ * Mengambil daftar data header periode dengan filter, pengurutan, dan paginasi.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi criteria, limit, offset, columns, dan sort
+ * @returns {Promise<object>} Daftar data aplikasi beserta informasi paginasi
+ */
 async function periode_headerList(self, body) {
 	const tablename = headerTableName
-	const { criteria = {}, limit = 0, offset = 0, columns = [], sort = {} } = body
 	const searchMap = {
-		searchtext: `periode_id = \${searchtext} OR periode_name ILIKE '%' || \${searchtext} || '%'`,
+		searchtext: `apps_id = \${searchtext} OR apps_name ILIKE '%' || \${searchtext} || '%'`,
 	};
 
 	try {
-
+	
+		const safeBody = (body && typeof body === 'object') ? body : {}
+		const criteria = (safeBody.criteria && typeof safeBody.criteria === 'object' && !Array.isArray(safeBody.criteria)) ? { ...safeBody.criteria } : {}
+		const columns = Array.isArray(safeBody.columns) ? safeBody.columns : []
+		const sort = (safeBody.sort && typeof safeBody.sort === 'object' && !Array.isArray(safeBody.sort)) ? safeBody.sort : {}
+		const parsedLimit = Number.parseInt(safeBody.limit, 10)
+		const maxRows = (Number.isFinite(parsedLimit) && parsedLimit > 0) ? Math.min(parsedLimit, 100) : 10
+		const parsedOffset = Number.parseInt(safeBody.offset, 10)
+		const offset = (Number.isFinite(parsedOffset) && parsedOffset >= 0) ? parsedOffset : 0
+		
 		// jika tidak ada default searchtext
-		if (searchMap.searchtext === undefined) {
-			throw new Error(`'searchtext' belum didefinisikan di searchMap`)
+		if (searchMap.searchtext===undefined) {
+			throw new Error(`'searchtext' belum didefinisikan di searchMap`)	
 		}
-
+		
 
 		// hilangkan criteria '' atau null
 		for (var cname in criteria) {
-			if (criteria[cname] === '' || criteria[cname] === null) {
+			if (criteria[cname]==='' || criteria[cname]===null) {
 				delete criteria[cname]
 			}
 		}
@@ -162,28 +191,27 @@ async function periode_headerList(self, body) {
 			await Extender.headerListCriteria(self, db, searchMap, criteria, sort, columns, args)
 		}
 
-		var max_rows = limit == 0 ? 10 : limit
-		const { whereClause, queryParams } = sqlUtil.createWhereClause(criteria, searchMap)
+		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
-			tablename: args.tablename,
-			columns,
-			whereClause,
+			tablename: args.tablename, 
+			columns, 
+			whereClause, 
 			sort: args.sqlSort ?? sort,
-			limit: max_rows + 1,
-			offset,
+			limit: maxRows + 1, 
+			offset, 
 			queryParams
 		})
 
 		const rows = await db.any(sql, queryParams);
 
-
+		
 		var i = 0
 		const data = []
 		for (var row of rows) {
 			i++
-			if (i > max_rows) { break }
+			if (i>maxRows) { break }
 
-
+			 
 			// pasang extender di sini
 			if (typeof Extender.headerListRow === 'function') {
 				// export async function headerListRow(self, row, args) {}
@@ -194,13 +222,13 @@ async function periode_headerList(self, body) {
 		}
 
 		var nextoffset = null
-		if (rows.length > max_rows) {
-			nextoffset = offset + max_rows
+		if (rows.length>maxRows) {
+			nextoffset = offset+maxRows
 		}
 
 		return {
 			criteria: criteria,
-			limit: max_rows,
+			limit:  maxRows,
 			nextoffset: nextoffset,
 			data: data
 		}
@@ -210,29 +238,40 @@ async function periode_headerList(self, body) {
 	}
 }
 
+/**
+ * Mengambil detail satu data header periode berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi id
+ * @returns {Promise<object>} Detail data aplikasi
+ */
 async function periode_headerOpen(self, body) {
 	const tablename = headerTableName
 
 	try {
-		const { id } = body
+
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+
+		const id = body.id.trim()
 		const criteria = { periode_id: id }
-		const searchMap = { periode_id: `periode_id = \${periode_id}` }
-		const { whereClause, queryParams } = sqlUtil.createWhereClause(criteria, searchMap)
+		const searchMap = { periode_id: `periode_id = \${periode_id}`}
+		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
 		const sql = sqlUtil.createSqlSelect({
-			tablename: tablename,
-			columns: [],
-			whereClause,
-			sort: {},
-			limit: 0,
-			offset: 0,
+			tablename: tablename, 
+			columns:[], 
+			whereClause, 
+			sort:{}, 
+			limit:0, 
+			offset:0, 
 			queryParams
 		})
 		const data = await db.one(sql, queryParams);
-		if (data == null) {
-			throw new Error(`[${tablename}] data dengan id '${id}' tidak ditemukan`)
-		}
+		if (data==null) { 
+			throw new Error(`[${tablename}] data dengan id '${id}' tidak ditemukan`) 
+		}	
 
-
+		 
 		// lookup data createby
 		if (data._createby !== undefined) {
 			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._createby)
@@ -244,7 +283,7 @@ async function periode_headerOpen(self, body) {
 			const { user_fullname } = await sqlUtil.lookupdb(db, 'core.user', 'user_id', data._modifyby)
 			data._modifyby = user_fullname ?? ''
 		}
-
+		
 		// pasang extender untuk olah data
 		// export async function headerOpen(self, db, data) {}
 		if (typeof Extender.headerOpen === 'function') {
@@ -259,14 +298,27 @@ async function periode_headerOpen(self, body) {
 }
 
 
+
+/**
+ * Membuat data header periode baru.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil dibuat
+ */
 async function periode_headerCreate(self, body) {
-	const { source = 'periode', data = {} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint();
 	const tablename = headerTableName
 
 	try {
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+		const { source = 'periode', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -277,13 +329,13 @@ async function periode_headerCreate(self, body) {
 		data._createdate = data_timestamp
 		data._timestamp = data_timestamp
 
-		const result = await db.tx(async tx => {
+		const result = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
 
 
-			const args = { section: 'header', doc_id: '' }
+			const args = { section: 'header', doc_id:'' }
 
-
+				
 			// apabila ada keperluan pengelohan data sebelum disimpan, lakukan di extender headerCreating
 			if (typeof Extender.headerCreating === 'function') {
 				// export async function headerCreating(self, tx, data, seqdata, args) {}
@@ -293,7 +345,7 @@ async function periode_headerCreate(self, body) {
 			const cmd = sqlUtil.createInsertCommand(tablename, data)
 			const ret = await cmd.execute(data)
 
-
+			
 			const logMetadata = {}
 
 			// apabila ada keperluan pengelohan data setelah disimpan, lakukan di extender headerCreated
@@ -314,14 +366,32 @@ async function periode_headerCreate(self, body) {
 	}
 }
 
+
+/**
+ * Memperbarui data header periode yang sudah ada.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan data
+ * @returns {Promise<object>} Data baris yang berhasil diperbarui
+ */
 async function periode_headerUpdate(self, body) {
-	const { source = 'periode', data = {} } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = headerTableName
 
 	try {
+
+		if (!body || typeof body !== 'object') {
+			throw new Error('payload tidak valid')
+		}
+
+		const { source = 'periode', data } = body
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('data tidak valid')
+		}
+		if (typeof data.periode_id !== 'string' || data.periode_id.trim() === '') {
+			throw new Error('invalid key periode_id pada data')
+		}
 
 		// parse uploaded data
 		const files = Api.parseUploadData(data, req.files)
@@ -333,7 +403,7 @@ async function periode_headerUpdate(self, body) {
 		data._timestamp = data_timestamp
 
 
-		const result = await db.tx(async tx => {
+		const result = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
 
 
@@ -347,21 +417,21 @@ async function periode_headerUpdate(self, body) {
 			const cmd = sqlUtil.createUpdateCommand(tablename, data, ['periode_id'])
 			const ret = await cmd.execute(data)
 
-
+			
 			const logMetadata = {}
 
 			// apabila ada keperluan pengelohan data setelah disimpan, lakukan di extender headerCreated
 			if (typeof Extender.headerUpdated === 'function') {
 				// export async function headerUpdated(self, tx, ret, data, logMetadata) {}
 				await Extender.headerUpdated(self, tx, ret, data, logMetadata)
-			}
+			}			
 
 			// record log
 			periode_log(self, body, startTime, tablename, data.periode_id, 'UPDATE')
 
 			return ret
 		})
-
+		
 
 		return result
 	} catch (err) {
@@ -370,19 +440,29 @@ async function periode_headerUpdate(self, body) {
 }
 
 
+/**
+ * Menghapus data header periode berdasarkan id.
+ * @param {object} self - Instance API
+ * @param {object} body - Payload request berisi source dan id
+ * @returns {Promise<object>} Data baris yang dihapus
+ */
 async function periode_headerDelete(self, body) {
-	const { source, id } = body
 	const req = self.req
 	const user_id = req.session.user.userId
 	const startTime = process.hrtime.bigint()
 	const tablename = headerTableName
 
 	try {
+		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+			throw new Error('id tidak valid')
+		}
+		const { source } = body
+		const id = body.id.trim()
 
-		const deletedRow = await db.tx(async tx => {
+		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
 
-			const dataToRemove = { periode_id: id }
+			const dataToRemove = {periode_id: id}
 
 			// apabila ada keperluan pengelohan data sebelum dihapus, lakukan di extender headerDeleting
 			if (typeof Extender.headerDeleting === 'function') {
@@ -390,7 +470,7 @@ async function periode_headerDelete(self, body) {
 				await Extender.headerDeleting(self, tx, dataToRemove)
 			}
 
-
+			
 
 			// hapus data header
 			const cmd = sqlUtil.createDeleteCommand(tablename, ['periode_id'])
@@ -409,7 +489,7 @@ async function periode_headerDelete(self, body) {
 
 			return deletedRow
 		})
-
+	
 
 		return deletedRow
 	} catch (err) {
@@ -418,3 +498,4 @@ async function periode_headerDelete(self, body) {
 }
 
 
+	
