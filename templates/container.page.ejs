@@ -135,7 +135,15 @@
 			} catch (err) {
 				console.error(err)
 				const mainapp = document.getElementById('mainapp')
-				mainapp.innerHTML = '<div><h1 style="color:red">Module Error</h1><div>' + err.message + '</div></div>'
+				const wrapper = document.createElement('div')
+				const heading = document.createElement('h1')
+				heading.style.color = 'red'
+				heading.textContent = 'Module Error'
+				const msgDiv = document.createElement('div')
+				msgDiv.textContent = err?.message || 'Unknown error'
+				wrapper.appendChild(heading)
+				wrapper.appendChild(msgDiv)
+				mainapp.replaceChildren(wrapper)
 			} finally {
 				removeLoadingIndicator()
 			}

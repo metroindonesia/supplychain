@@ -6,6 +6,8 @@
 import Context from './reg-context.mjs'  
 import * as regHeaderList from './regHeaderList.mjs' 
 import * as regHeaderEdit from './regHeaderEdit.mjs' 
+import * as regItemList from './regItemList.mjs' 
+import * as regItemEdit from './regItemEdit.mjs' 
 import * as Extender from './reg-ext.mjs'
 
 const app = Context.app
@@ -49,6 +51,8 @@ export default class extends Module {
 		self.Modules = { 
 			regHeaderList, 
 			regHeaderEdit, 
+			regItemList, 
+			regItemEdit, 
 		}
 
 		try {
@@ -71,6 +75,8 @@ export default class extends Module {
 			await Promise.all([ 
 				regHeaderList.init(self, args), 
 				regHeaderEdit.init(self, args), 
+				regItemList.init(self, args), 
+				regItemEdit.init(self, args), 
 				Extender.init(self, args)
 			])
 
@@ -82,7 +88,7 @@ export default class extends Module {
 			
 
 			// kalau user melakukan reload, konfirm dulu
-			const modNameList = ['regHeaderEdit']
+			const modNameList = ['regHeaderEdit', 'regItemEdit']
 			window.onbeforeunload = (evt)=>{ 
 				// cek dulu semua form
 				let isFormDirty = false

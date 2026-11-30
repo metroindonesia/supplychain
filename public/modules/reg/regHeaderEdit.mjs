@@ -600,6 +600,10 @@ async function  frm_locked(self, evt) {
 		btn_edit.disabled = true
 	}
 
+	
+	// trigger lock event di item
+	self.Modules.regItemList.headerLocked(self)
+	self.Modules.regItemEdit.headerLocked(self)
 		
 
 }
@@ -643,6 +647,10 @@ async function  frm_unlocked(self, evt) {
 		fn(self, frm, CurrentState)
 	}
 
+	
+	// trigger unlock event di item
+	self.Modules.regItemList.headerUnlocked(self)
+	self.Modules.regItemEdit.headerUnlocked(self)	
 		
 }
 

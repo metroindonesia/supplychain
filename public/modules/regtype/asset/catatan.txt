@@ -22,5 +22,17 @@ contoh mapping
 }
 
 Data yang perlu
-reg_product
-reg
+regitem_line
+regitem_product
+regitem_variance
+regitem_option
+regitem_barcode
+regitem_name
+regitem_origroup
+regitem_oricategory
+regitem_pricefob
+regitem_curr
+regitem_pricesell
+regitem_qty
+
+

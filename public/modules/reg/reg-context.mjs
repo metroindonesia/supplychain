@@ -15,9 +15,13 @@ export default {
 	Sections: { 
 		regHeaderList: 'regHeaderList-section', 
 		regHeaderEdit: 'regHeaderEdit-section', 
+		regItemList: 'regItemList-section', 
+		regItemEdit: 'regItemEdit-section', 
 	},
 	SectionMap: { 
 		'regHeaderList-section' : 'regHeaderList', 
 		'regHeaderEdit-section' : 'regHeaderEdit', 
+		'regItemList-section' : 'regItemList', 
+		'regItemEdit-section' : 'regItemEdit', 
 	}
 }

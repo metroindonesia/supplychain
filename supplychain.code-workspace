@@ -40,12 +40,20 @@
     "version": "0.2.0",
     "configurations": [
       {
-        "name": "Chrome",
-        "request": "launch",
         "type": "chrome",
-        "url": "",
+        "request": "launch",
+        "name": "Launch Chrome against localhost",
+        "url": "http://localhost:3005",
         "webRoot": "${workspaceFolder}"
-      }
+      },
+      {
+        "type": "chrome",
+        "request": "attach",
+        "name": "Attach ke Tab Chrome",
+        "port": 9222,
+        "urlFilter": "http://localhost:3005/*",
+        "webRoot": "${workspaceFolder}"
+      }         
     ]
   }
 }

@@ -251,3 +251,12 @@ async function btn_actionGenerate_click(self, frm, CurrentState, evt) {
 		throw err
 	}
 }
+
+
+export function regHeaderEdit_formLocked(self, frm, CurrentState) {
+	self.Modules.extenderItem?.headerFormLocked(self)
+}
+
+export function regHeaderEdit_formUnlocked(self, frm, CurrentState) {
+	self.Modules.extenderItem?.headerFormUnlocked(self)
+}

@@ -60,7 +60,7 @@ async function variance_init(self, body) {
 	const req = self.req
 
 	// set sid untuk session ini, diperlukan ini agar session aktif
-	req.session.sid = req.sessionID
+	// req.session.sid = req.sessionID
 
 	try {
 		// ambil data app dari database
