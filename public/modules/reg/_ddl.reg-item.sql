@@ -308,6 +308,11 @@ CREATE INDEX idx$public$regitem$_timestamp ON public.regitem (_timestamp);
 -- =============================================
 -- UNIQUE INDEX
 -- =============================================
+-- Drop existing unique index 
+alter table public."regitem"
+	drop constraint uq$public$regitem$regitem_line;
+	
+
 -- Add unique index 
 alter table  public."regitem"
 	add constraint uq$public$regitem$regitem_line unique (reg_id, regitem_line); 
