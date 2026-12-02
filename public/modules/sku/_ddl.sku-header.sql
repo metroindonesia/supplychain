@@ -45,14 +45,14 @@ comment on column public."sku".sku_isopentobuy is '';
 -- FIELD: sku_code text
 -- =============================================
 -- ADD sku_code
-alter table public."sku" add sku_code text  ;
+alter table public."sku" add sku_code text not null default '''::text';
 comment on column public."sku".sku_code is '';
 
 -- MODIFY sku_code
 alter table public."sku"
 	alter column sku_code type text,
-	ALTER COLUMN sku_code DROP DEFAULT,
-	ALTER COLUMN sku_code DROP NOT NULL;
+	ALTER COLUMN sku_code SET DEFAULT '''::text',
+	ALTER COLUMN sku_code SET NOT NULL;
 comment on column public."sku".sku_code is '';
 
 
@@ -601,6 +601,7 @@ ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$gro_id;
 ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$ctg_id;
 ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$uom_id;
 ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$sea_id;
+ALTER TABLE public."sku" DROP CONSTRAINT fk$public$sku$lastrv;
 
 
 -- Add Foreign Key Constraint  

@@ -411,6 +411,17 @@ CREATE INDEX idx$public$po$_timestamp ON public.po (_timestamp);
 -- =============================================
 -- FOREIGN KEY CONSTRAINT
 -- =============================================
+-- Drop Existing Foreign Key Constraint 
+ALTER TABLE public."po" DROP CONSTRAINT fk$public$po$potype_id;
+ALTER TABLE public."po" DROP CONSTRAINT fk$public$po$site_id;
+ALTER TABLE public."po" DROP CONSTRAINT fk$public$po$brand_id;
+ALTER TABLE public."po" DROP CONSTRAINT fk$public$po$sea_id;
+ALTER TABLE public."po" DROP CONSTRAINT fk$public$po$unit_id;
+ALTER TABLE public."po" DROP CONSTRAINT fk$public$po$partner_id;
+ALTER TABLE public."po" DROP CONSTRAINT fk$public$po$curr_id;
+ALTER TABLE public."po" DROP CONSTRAINT fk$public$po$tax_id;
+
+
 -- Add Foreign Key Constraint  
 ALTER TABLE public."po"
 	ADD CONSTRAINT fk$public$po$potype_id

@@ -166,7 +166,7 @@ async function group_log(self, body, startTime, tablename, id, action, data={}, 
 async function group_headerList(self, body) {
 	const tablename = headerTableName
 	const searchMap = {
-		searchtext: `apps_id = \${searchtext} OR apps_name ILIKE '%' || \${searchtext} || '%'`,
+		searchtext: `group_name ILIKE '%' || \${searchtext} || '%'`,
 	};
 
 	try {
@@ -259,11 +259,15 @@ async function group_headerOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { group_id: id }
 		const searchMap = { group_id: `group_id = \${group_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -479,11 +483,17 @@ async function group_headerDelete(self, body) {
 	const tablename = headerTableName
 
 	try {
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -674,11 +684,15 @@ async function group_programOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { groupprogram_id: id }
 		const searchMap = { groupprogram_id: `groupprogram_id = \${groupprogram_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -920,11 +934,16 @@ async function group_programDelete(self, body) {
 
 		const data_timestamp = (new Date()).toISOString()
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)

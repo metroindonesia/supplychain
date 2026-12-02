@@ -171,6 +171,11 @@ CREATE INDEX idx$public$billrv$_timestamp ON public.billrv (_timestamp);
 -- =============================================
 -- FOREIGN KEY CONSTRAINT
 -- =============================================
+-- Drop Existing Foreign Key Constraint 
+ALTER TABLE public."billrv" DROP CONSTRAINT fk$public$billrv$mov_id;
+ALTER TABLE public."billrv" DROP CONSTRAINT fk$public$billrv$curr_id;
+
+
 -- Add Foreign Key Constraint  
 ALTER TABLE public."billrv"
 	ADD CONSTRAINT fk$public$billrv$mov_id

@@ -166,7 +166,7 @@ async function program_log(self, body, startTime, tablename, id, action, data={}
 async function program_headerList(self, body) {
 	const tablename = headerTableName
 	const searchMap = {
-		searchtext: `apps_id = \${searchtext} OR apps_name ILIKE '%' || \${searchtext} || '%'`,
+		searchtext: `program_name ILIKE '%' || \${searchtext} || '%' OR program_title ILIKE '%' || \${searchtext} || '%'`,
 	};
 
 	try {
@@ -269,11 +269,15 @@ async function program_headerOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { program_id: id }
 		const searchMap = { program_id: `program_id = \${program_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -499,11 +503,17 @@ async function program_headerDelete(self, body) {
 	const tablename = headerTableName
 
 	try {
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -696,11 +706,15 @@ async function program_settingOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { programsetting_id: id }
 		const searchMap = { programsetting_id: `programsetting_id = \${programsetting_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -944,11 +958,16 @@ async function program_settingDelete(self, body) {
 
 		const data_timestamp = (new Date()).toISOString()
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)

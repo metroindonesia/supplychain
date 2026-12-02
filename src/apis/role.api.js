@@ -166,7 +166,7 @@ async function role_log(self, body, startTime, tablename, id, action, data={}, r
 async function role_headerList(self, body) {
 	const tablename = headerTableName
 	const searchMap = {
-		searchtext: `apps_id = \${searchtext} OR apps_name ILIKE '%' || \${searchtext} || '%'`,
+		searchtext: `role_name ILIKE '%' || \${searchtext} || '%' OR role_descr ILIKE '%' || \${searchtext} || '%'`,
 	};
 
 	try {
@@ -259,11 +259,15 @@ async function role_headerOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { role_id: id }
 		const searchMap = { role_id: `role_id = \${role_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -463,11 +467,17 @@ async function role_headerDelete(self, body) {
 	const tablename = headerTableName
 
 	try {
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -658,11 +668,15 @@ async function role_permissionOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { rolepermission_id: id }
 		const searchMap = { rolepermission_id: `rolepermission_id = \${rolepermission_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -904,11 +918,16 @@ async function role_permissionDelete(self, body) {
 
 		const data_timestamp = (new Date()).toISOString()
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)

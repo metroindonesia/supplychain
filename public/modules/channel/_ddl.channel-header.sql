@@ -113,6 +113,11 @@ CREATE INDEX idx$public$channel$_timestamp ON public.channel (_timestamp);
 -- =============================================
 -- UNIQUE INDEX
 -- =============================================
+-- Drop existing unique index 
+alter table public."channel"
+	drop constraint uq$public$channel$channel_name;
+	
+
 -- Add unique index 
 alter table  public."channel"
 	add constraint uq$public$channel$channel_name unique (channel_name); 

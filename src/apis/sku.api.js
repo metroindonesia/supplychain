@@ -166,7 +166,11 @@ async function sku_log(self, body, startTime, tablename, id, action, data={}, re
 async function sku_headerList(self, body) {
 	const tablename = headerTableName
 	const searchMap = {
-		searchtext: `apps_id = \${searchtext} OR apps_name ILIKE '%' || \${searchtext} || '%'`,
+		searchtext: `sku_id=try_cast_bigint(\${searchtext}, 0) OR sku_code = \${searchtext} OR sku_name ILIKE '%' || \${searchtext} || '%'`,
+		brand_id: `brand_id=try_cast_int(\${brand_id}, 0)`,
+		ctg_id: `ctg_id=try_cast_int(\${ctg_id}, 0)`,
+		gro_id: `gro_id=try_cast_int(\${gro_id}, 0)`,
+		sea_id: `sea_id = \${sea_id}`,
 	};
 
 	try {
@@ -309,11 +313,15 @@ async function sku_headerOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { sku_id: id }
 		const searchMap = { sku_id: `sku_id = \${sku_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -579,11 +587,17 @@ async function sku_headerDelete(self, body) {
 	const tablename = headerTableName
 
 	try {
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -774,11 +788,15 @@ async function sku_bufferOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { skubuffer_id: id }
 		const searchMap = { skubuffer_id: `skubuffer_id = \${skubuffer_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -1020,11 +1038,16 @@ async function sku_bufferDelete(self, body) {
 
 		const data_timestamp = (new Date()).toISOString()
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)

@@ -166,7 +166,8 @@ async function variance_log(self, body, startTime, tablename, id, action, data={
 async function variance_headerList(self, body) {
 	const tablename = headerTableName
 	const searchMap = {
-		searchtext: `apps_id = \${searchtext} OR apps_name ILIKE '%' || \${searchtext} || '%'`,
+		searchtext: `variance_code = \${searchtext} OR variance_name ILIKE '%' || \${searchtext} || '%'`,
+		brand_id: `brand_id=try_cast_int(\${brand_id}, 0)`,
 	};
 
 	try {
@@ -274,11 +275,15 @@ async function variance_headerOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { variance_id: id }
 		const searchMap = { variance_id: `variance_id = \${variance_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -509,11 +514,17 @@ async function variance_headerDelete(self, body) {
 	const tablename = headerTableName
 
 	try {
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)
@@ -706,11 +717,15 @@ async function variance_propOpen(self, body) {
 
 	try {
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
 		const criteria = { varianceprop_id: id }
 		const searchMap = { varianceprop_id: `varianceprop_id = \${varianceprop_id}`}
 		const {whereClause, queryParams} = sqlUtil.createWhereClause(criteria, searchMap) 
@@ -954,11 +969,16 @@ async function variance_propDelete(self, body) {
 
 		const data_timestamp = (new Date()).toISOString()
 
-		if (!body || typeof body.id !== 'string' || body.id.trim() === '') {
+		const isValidId = body && (
+			(typeof body.id === 'number' && Number.isFinite(body.id)) ||
+			(typeof body.id === 'string' && body.id.trim() !== '')
+		)
+		if (!isValidId) {
 			throw new Error('id tidak valid')
 		}
 		const { source } = body
-		const id = body.id.trim()
+		const id = typeof body.id === 'string' ? body.id.trim() : body.id
+
 
 		const deletedRow = await db.tx(async tx=>{
 			sqlUtil.connect(tx)

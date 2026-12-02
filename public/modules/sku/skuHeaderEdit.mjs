@@ -998,6 +998,7 @@ async function btn_new_click(self, evt) {
 
 		// inisiasi data baru
 		const datainit = {
+			sku_code: '''::text',
 			minstock: 0,
 			safetystock: 0,
 			lastcogs: 0,

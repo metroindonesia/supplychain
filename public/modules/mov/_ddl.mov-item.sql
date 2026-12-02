@@ -411,6 +411,16 @@ CREATE INDEX idx$public$movitem$_timestamp ON public.movitem (_timestamp);
 -- =============================================
 -- FOREIGN KEY CONSTRAINT
 -- =============================================
+-- Drop Existing Foreign Key Constraint 
+ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$unit_id;
+ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$brand_id;
+ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$sku_id;
+ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$curr_id;
+ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$poitem_id;
+ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$uom_id;
+ALTER TABLE public."movitem" DROP CONSTRAINT fk$public$movitem$batch_id;
+
+
 -- Add Foreign Key Constraint  
 ALTER TABLE public."movitem"
 	ADD CONSTRAINT fk$public$movitem$brand_id
@@ -483,6 +493,14 @@ CREATE INDEX idx_fk$public$movitem$batch_id ON public."movitem"(batch_id);
 -- =============================================
 -- UNIQUE INDEX
 -- =============================================
+-- Drop existing unique index 
+alter table public."movitem"
+	drop constraint uq$public$movitem$sku_id;
+
+alter table public."movitem"
+	drop constraint uq$public$movitem$poitem_id;
+	
+
 -- Add unique index 
 alter table  public."movitem"
 	add constraint uq$public$movitem$poitem_id unique (mov_id, poitem_id); 

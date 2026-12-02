@@ -126,6 +126,10 @@ CREATE INDEX idx$public$batch$_timestamp ON public.batch (_timestamp);
 -- =============================================
 -- FOREIGN KEY CONSTRAINT
 -- =============================================
+-- Drop Existing Foreign Key Constraint 
+ALTER TABLE public."batch" DROP CONSTRAINT fk$public$batch$sku_id;
+
+
 -- Add Foreign Key Constraint  
 ALTER TABLE public."batch"
 	ADD CONSTRAINT fk$public$batch$sku_id
@@ -143,6 +147,11 @@ CREATE INDEX idx_fk$public$batch$sku_id ON public."batch"(sku_id);
 -- =============================================
 -- UNIQUE INDEX
 -- =============================================
+-- Drop existing unique index 
+alter table public."batch"
+	drop constraint uq$public$batch$batch_pair;
+	
+
 -- Add unique index 
 alter table  public."batch"
 	add constraint uq$public$batch$batch_pair unique (sku_id, batch_expdate); 

@@ -141,6 +141,10 @@ CREATE INDEX idx$public$productchannel$_timestamp ON public.productchannel (_tim
 -- =============================================
 -- FOREIGN KEY CONSTRAINT
 -- =============================================
+-- Drop Existing Foreign Key Constraint 
+ALTER TABLE public."productchannel" DROP CONSTRAINT fk$public$productchannel$channel_id;
+
+
 -- Add Foreign Key Constraint  
 ALTER TABLE public."productchannel"
 	ADD CONSTRAINT fk$public$productchannel$channel_id
