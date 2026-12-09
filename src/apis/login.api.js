@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import pgp from 'pg-promise';
 import bcrypt from 'bcrypt';
 
@@ -47,8 +48,13 @@ export default class extends Api {
  */
 async function login_init(self, body) {
 	try {
+		if (!self.req.session.csrfToken) {
+			self.req.session.csrfToken = crypto.randomBytes(32).toString('hex')
+		}
+
 		return {
-			isLogin: self.currentState.isLogin
+			isLogin: self.currentState.isLogin,
+			csrfToken: self.req.session.csrfToken
 		}
 	} catch (err) {
 		throw err
@@ -65,6 +71,22 @@ async function login_init(self, body) {
 async function login_doLogin(self, body) {
 	const req = self.req
 	try {
+		// Validasi X-CSRF-Token
+		const csrfHeader = req.headers['x-csrf-token']
+		const csrfSession = req.session?.csrfToken
+		if (!csrfHeader || !csrfSession || typeof csrfHeader !== 'string') {
+			const err = new Error('CSRF token tidak valid')
+			err.status = 403
+			throw err
+		}
+		const bufHeader = Buffer.from(csrfHeader)
+		const bufSession = Buffer.from(csrfSession)
+		if (bufHeader.length !== bufSession.length || !crypto.timingSafeEqual(bufHeader, bufSession)) {
+			const err = new Error('CSRF token tidak valid')
+			err.status = 403
+			throw err
+		}
+
 		if (!body || typeof body.username !== 'string' || typeof body.password !== 'string') {
 			return null
 		}
@@ -108,6 +130,7 @@ async function login_doLogin(self, body) {
 		})
 	
 		// simpan di session
+		req.session.csrfToken = crypto.randomBytes(32).toString('hex')
 		req.session.user = {
 			userId: currentUser.Id,
 			userName: currentUser.name,

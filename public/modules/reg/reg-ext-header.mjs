@@ -208,6 +208,9 @@ async function btn_actionUncommit_click(self, frm, CurrentState, evt) {
 async function btn_actionGenerate_click(self, frm, CurrentState, evt) {
 	const reg_id = frm.Inputs[_reg_id].value
 	const reg_doc = frm.Inputs[_reg_doc].value
+	const clientId = `${Context.notifierId}-${jobId}`
+	const notifierSocket = Context.notifierSocket
+	const ws = new WebSocket(`${notifierSocket}/?clientId=${clientId}`)
 
 	// konfirmasi kommit
 	const ret = await $fgta5.MessageBox.confirm(`anda mau <b>Generate</b> register '${reg_doc}'.<br>Lanjutkan?`)
@@ -221,7 +224,8 @@ async function btn_actionGenerate_click(self, frm, CurrentState, evt) {
 		const url = 'reg/execute'
 		const result = await Module.apiCall(url, {
 			fnName: 'generate',
-			reg_id: reg_id
+			reg_id: reg_id,
+			clientId: 'xxx-client-id-dari-file-reg-ext-header-mjs'
 		})
 
 		if (result.isgenerated == false) {
